@@ -89,6 +89,90 @@ describe("quiz contract (US8)", () => {
     expect(res.status).toBe(400);
   });
 
+  it("POST /api/quiz rejects malformed JSON with a validation envelope", async () => {
+    const { app } = makeApp(RICH_SEED);
+    const res = (await app.fetch(
+      new Request("http://localhost/api/quiz", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{",
+      })
+    )) as Response;
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "VALIDATION_FAILED",
+        message: "request body must be valid JSON",
+      },
+    });
+  });
+
+  it("POST /api/quiz rejects missing, null, and array answers objects", async () => {
+    for (const body of [{}, { answers: null }, { answers: ["methodical"] }]) {
+      const { app } = makeApp(RICH_SEED);
+      const res = (await app.fetch(
+        new Request("http://localhost/api/quiz", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      )) as Response;
+      expect(res.status).toBe(400);
+      const payload = (await res.json()) as {
+        error: { code: string; fields?: Record<string, string> };
+      };
+      expect(payload.error.code).toBe("VALIDATION_FAILED");
+      expect(payload.error.fields?.answers).toBe(
+        "must be an object mapping questionId to answerId"
+      );
+    }
+  });
+
+  it("POST /api/quiz reports unknown question ids alongside invalid answer ids", async () => {
+    const { app } = makeApp(RICH_SEED);
+    const res = (await app.fetch(
+      new Request("http://localhost/api/quiz", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          answers: {
+            "q1-bug": "not-a-real-answer",
+            "q2-vibe": "analytical",
+            "q3-place": "desk",
+            "q4-drink": "coffee",
+            "q5-quote": "line47",
+            "q6-extra": "surprise",
+          },
+        }),
+      })
+    )) as Response;
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as {
+      error: { code: string; fields?: Record<string, string> };
+    };
+    expect(body.error.code).toBe("VALIDATION_FAILED");
+    expect(body.error.fields?.["q1-bug"]).toBe("unknown answer id");
+    expect(body.error.fields?.["q6-extra"]).toBe("unknown question id");
+  });
+
+  it("POST /api/quiz returns 503 with the fallback envelope for an empty catalog", async () => {
+    const { app } = makeApp([]);
+    const res = (await app.fetch(
+      new Request("http://localhost/api/quiz", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(VALID_SUBMISSION),
+      })
+    )) as Response;
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "CATALOG_EMPTY",
+        message: "Service temporarily unavailable, please try again.",
+      },
+    });
+  });
+
   it("POST /api/quiz must not mutate the cart or emit any audit log (FR-029)", async () => {
     const { app } = makeApp(RICH_SEED);
 

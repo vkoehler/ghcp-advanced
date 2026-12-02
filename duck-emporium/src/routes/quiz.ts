@@ -25,7 +25,8 @@ export function createQuizRoutes(catalog: CatalogStore): Hono {
       !body ||
       typeof body !== "object" ||
       typeof (body as { answers?: unknown }).answers !== "object" ||
-      (body as { answers?: unknown }).answers === null
+      (body as { answers?: unknown }).answers === null ||
+      Array.isArray((body as { answers?: unknown }).answers)
     ) {
       throw new ValidationError("validation failed", {
         answers: "must be an object mapping questionId to answerId",
